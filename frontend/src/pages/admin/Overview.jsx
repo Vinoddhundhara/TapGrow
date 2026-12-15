@@ -1,7 +1,6 @@
 import React from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
-import { motion } from 'framer-motion';
 import { QrCode, PackageOpen, Link2, Rocket, TrendingUp, Plus, Store, Printer, ArrowRight } from 'lucide-react';
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import api from '../../lib/api';
@@ -10,14 +9,14 @@ import { BizBadge, categoryLabel } from './Businesses';
 
 function Stat({ label, value, icon: Icon, bg, color, to, delay }) {
   const body = (
-    <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay }}
-      className="group card p-4 h-full hover:shadow-[0_8px_24px_-8px_rgba(15,23,42,.14)] hover:-translate-y-0.5 transition-all">
+    <div style={{ animationDelay: `${delay}s`, animationFillMode: 'both' }}
+      className="group card p-4 h-full animate-slide-in motion-reduce:animate-none hover:shadow-[0_8px_24px_-8px_rgba(15,23,42,.14)] hover:-translate-y-0.5 transition-all">
       <div className="flex items-start justify-between gap-2">
         <p className="text-[12px] font-semibold text-slate-500 leading-snug">{label}</p>
         <div className={`w-8 h-8 rounded-lg ${bg} grid place-items-center flex-shrink-0`}><Icon size={16} className={color} /></div>
       </div>
       <p className="mt-3 text-[28px] font-extrabold tracking-tight text-slate-900 leading-none tabular-nums">{(value ?? 0).toLocaleString()}</p>
-    </motion.div>
+    </div>
   );
   return to ? <Link to={to}>{body}</Link> : body;
 }
@@ -39,9 +38,9 @@ export default function Overview() {
           <h1 className="ph">Overview</h1>
           <p className="ps">Generate cards → print → assign to a business → publish</p>
         </div>
-        <div className="flex gap-2">
+        <div className="grid grid-cols-2 gap-2 w-full sm:flex sm:w-auto [&>a]:justify-center">
           <Link to="/admin/cards" className="btn-s"><QrCode size={15} />QR Cards</Link>
-          <Link to="/admin/businesses/new" className="btn-p"><Plus size={15} />Register Business</Link>
+          <Link to="/admin/businesses/new" className="btn-p whitespace-nowrap"><Plus size={15} /><span className="sm:hidden">Register</span><span className="hidden sm:inline">Register Business</span></Link>
         </div>
       </div>
 
@@ -64,7 +63,7 @@ export default function Overview() {
         </div>
       )}
 
-      <div className="grid lg:grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
         <div className="lg:col-span-2 card">
           <div className="flex items-center justify-between mb-3">
             <div>
@@ -110,7 +109,7 @@ export default function Overview() {
           <Link to="/admin/businesses" className="text-xs font-semibold text-violet-600">View all →</Link>
         </div>
         {recentBusinesses.length === 0 ? <p className="text-sm text-gray-400 py-6 text-center">No businesses registered yet</p> : (
-          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-2">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
             {recentBusinesses.map(b => (
               <Link key={b._id} to={`/admin/businesses/${b._id}`} className="flex items-center gap-3 p-3 rounded-xl border border-gray-100 hover:border-violet-200 hover:bg-violet-50/30 transition-all">
                 <div className="w-10 h-10 rounded-xl bg-violet-50 overflow-hidden flex items-center justify-center flex-shrink-0">

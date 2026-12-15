@@ -153,9 +153,9 @@ export default function Settings() {
           </div>
           <h3 className="font-bold text-gray-900">Account Info</h3>
         </div>
-        <div className="grid grid-cols-2 gap-3 text-sm">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
           <div className="p-3 bg-gray-50 rounded-xl"><p className="text-xs text-gray-400">Name</p><p className="font-semibold text-gray-800 mt-0.5">{admin?.name}</p></div>
-          <div className="p-3 bg-gray-50 rounded-xl"><p className="text-xs text-gray-400">Email</p><p className="font-semibold text-gray-800 mt-0.5">{admin?.email}</p></div>
+          <div className="p-3 bg-gray-50 rounded-xl"><p className="text-xs text-gray-400">Email</p><p className="font-semibold text-gray-800 mt-0.5 break-all">{admin?.email}</p></div>
           <div className="p-3 bg-gray-50 rounded-xl col-span-2"><p className="text-xs text-gray-400">Database</p><p className="font-semibold text-gray-800 mt-0.5">JSON files on the server (backend/data)</p></div>
         </div>
       </div>

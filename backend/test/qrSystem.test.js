@@ -351,3 +351,51 @@ test('a token survives a server restart (fresh module load)', async () => {
   assert.ok(passed, 'token from before the reload still accepted');
   assert.ok(jwt.decode(token).pv);
 });
+
+test('deleting cards: by code, by status, in-use cards release their business, IDs never reused', async () => {
+  const gen = await api('POST', '/api/cards/bulk', { quantity: 4, prefix: 'DEL' });
+  assert.equal(gen.status, 201);
+  // Publish a business on DEL-00001 and scan it once
+  const biz = await api('POST', '/api/businesses', form({ name: 'Delete Test Cafe', category: 'cafe', qrCode: 'DEL-00001', publish: 'true' }));
+  assert.equal(biz.status, 201);
+  await scan('DEL-00001');
+
+  // Validation
+  assert.equal((await api('POST', '/api/cards/delete', {})).status, 400);
+  assert.equal((await api('POST', '/api/cards/delete', { status: 'bogus' })).status, 400);
+  assert.equal((await api('POST', '/api/cards/delete', { codes: ['NOPE-1'] })).status, 404);
+
+  // Delete one available card by code
+  let r = await api('POST', '/api/cards/delete', { codes: ['DEL-00004'] });
+  assert.equal(r.status, 200);
+  assert.equal(r.body.deleted, 1);
+  assert.equal((await scan('DEL-00004')).status, 404, 'deleted card resolves to not found');
+
+  // Delete all published cards → business released and unpublished, history kept
+  const publishedBefore = (await api('GET', '/api/cards?status=published&limit=500')).body.cards.map(c => c.code);
+  assert.ok(publishedBefore.includes('DEL-00001'));
+  r = await api('POST', '/api/cards/delete', { status: 'published' });
+  assert.equal(r.status, 200);
+  assert.equal(r.body.deleted, publishedBefore.length);
+  assert.ok(r.body.released.includes('Delete Test Cafe'));
+  const b = (await api('GET', `/api/businesses/${biz.body.business._id}`)).body;
+  assert.equal(b.business.qrCode, null);
+  assert.equal(b.business.status, 'unpublished');
+  assert.ok(b.history.every(h => h.status === 'ended'), 'no active assignment left');
+  assert.ok(b.scans >= 1, 'scan history kept');
+  assert.equal((await api('GET', '/api/cards?status=published&limit=500')).body.cards.length, 0);
+
+  // The business can be given another card and published again
+  r = await api('POST', `/api/businesses/${biz.body.business._id}/assign`, { qrCode: 'DEL-00002' });
+  assert.equal(r.status, 200);
+
+  // Delete all available cards
+  const availBefore = (await api('GET', '/api/cards?status=available&limit=500')).body.counts.available;
+  r = await api('POST', '/api/cards/delete', { status: 'available' });
+  assert.equal(r.body.deleted, availBefore);
+  assert.equal((await api('GET', '/api/cards?limit=1')).body.counts.available, 0);
+
+  // IDs are never reused after deletion
+  const again = await api('POST', '/api/cards/bulk', { quantity: 1, prefix: 'DEL' });
+  assert.equal(again.body.cards?.[0]?.code ?? again.body.from, 'DEL-00005');
+});

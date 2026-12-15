@@ -4,7 +4,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import {
   QrCode, Plus, Printer, Search, Download, Ban, CheckCircle2, Link2,
-  Copy, ExternalLink, Store,
+  Copy, ExternalLink, Store, Trash2, AlertTriangle,
 } from 'lucide-react';
 import api from '../../lib/api';
 import { downloadFile, errorMessage } from '../../lib/download';
@@ -127,6 +127,68 @@ function CardDetail({ card, onClose }) {
   );
 }
 
+/** Delete cards: selected / one card / every card of a status. Shows what will happen first. */
+function DeleteCards({ open, onClose, counts, selected, single, singleStatus, onDone }) {
+  const qc = useQueryClient();
+  const options = [
+    single && { key: 'single', label: single, count: 1, codes: [single] },
+    !single && selected.length > 0 && { key: 'selected', label: 'Selected cards', count: selected.length, codes: selected },
+    !single && { key: 'available', label: 'All available cards', count: counts.available ?? 0, status: 'available' },
+    !single && { key: 'assigned', label: 'All assigned cards', count: counts.assigned ?? 0, status: 'assigned' },
+    !single && { key: 'published', label: 'All published cards', count: counts.published ?? 0, status: 'published' },
+    !single && { key: 'disabled', label: 'All disabled cards', count: counts.disabled ?? 0, status: 'disabled' },
+    !single && { key: 'all', label: 'Every card', count: counts.all ?? 0, status: 'all' },
+  ].filter(Boolean);
+  const [pick, setPick] = useState(options[0]?.key);
+  useEffect(() => { if (open) setPick(options[0]?.key); }, [open, single]); // eslint-disable-line react-hooks/exhaustive-deps
+  const opt = options.find(o => o.key === pick) || options[0];
+  const inUse = single ? ['assigned', 'published'].includes(singleStatus) : opt && ['assigned', 'published', 'all', 'selected'].includes(opt.key);
+
+  const m = useMutation({
+    mutationFn: () => api.post('/cards/delete', opt.codes ? { codes: opt.codes } : { status: opt.status }).then(r => r.data),
+    onSuccess: (d) => {
+      qc.invalidateQueries({ queryKey: ['cards'] });
+      qc.invalidateQueries({ queryKey: ['businesses'] });
+      qc.invalidateQueries({ queryKey: ['overview'] });
+      toast.success(`${d.deleted} card${d.deleted === 1 ? '' : 's'} deleted${d.released.length ? ` · ${d.released.length} business${d.released.length === 1 ? '' : 'es'} unpublished` : ''}`);
+      onDone?.();
+      onClose();
+    },
+    onError: async (e) => toast.error(await errorMessage(e, 'Delete failed')),
+  });
+
+  return (
+    <Modal open={open} onClose={() => !m.isPending && onClose()} title={single ? `Delete ${single}?` : 'Delete QR cards'} size="md">
+      {!single && (
+        <div className="grid gap-2 mb-4">
+          {options.map(o => (
+            <button key={o.key} type="button" disabled={!o.count} onClick={() => setPick(o.key)}
+              className={`flex items-center gap-3 p-3 rounded-xl border text-left transition-all disabled:opacity-40 disabled:cursor-not-allowed ${pick === o.key ? 'border-rose-400 bg-rose-50/60 ring-4 ring-rose-500/10' : 'border-gray-200 hover:border-gray-300'}`}>
+              <span className={`w-4 h-4 rounded-full flex-shrink-0 ${pick === o.key ? 'border-[5px] border-rose-500' : 'border-2 border-gray-300'}`} />
+              <span className="flex-1 text-sm font-semibold text-gray-800">{o.label}</span>
+              <span className="text-xs font-semibold text-gray-500 tabular-nums">{o.count}</span>
+            </button>
+          ))}
+        </div>
+      )}
+      <div className="flex gap-3 p-3.5 rounded-xl bg-rose-50 text-rose-800 text-sm">
+        <AlertTriangle size={18} className="flex-shrink-0 mt-0.5" />
+        <div className="space-y-1">
+          <p><b>This can't be undone.</b> If these cards are already printed, scanning them will show "QR code not found".</p>
+          {inUse && <p>Any business using one of these cards is unpublished and kept — you can give it a new card. Scan history is kept.</p>}
+        </div>
+      </div>
+      <div className="flex gap-2 justify-end mt-5">
+        <button className="btn-s" onClick={onClose} disabled={m.isPending}>Cancel</button>
+        <button className="btn-d" disabled={m.isPending || !opt?.count} onClick={() => m.mutate()}>
+          {m.isPending ? <Spinner size="sm" /> : <Trash2 size={15} />}
+          Delete {opt?.count ?? 0} card{opt?.count === 1 ? '' : 's'}
+        </button>
+      </div>
+    </Modal>
+  );
+}
+
 export default function QRCards() {
   const qc = useQueryClient();
   const navigate = useNavigate();
@@ -136,6 +198,7 @@ export default function QRCards() {
   const [selected, setSelected] = useState(new Set());
   const [bulkOpen, setBulkOpen] = useState(false);
   const [detail, setDetail] = useState(null);
+  const [del, setDel] = useState(null); // null | { single?: code }
 
   const { data, isLoading, isFetching } = useQuery({
     queryKey: ['cards', status, search, page],
@@ -167,19 +230,24 @@ export default function QRCards() {
           <h1 className="ph">QR Cards</h1>
           <p className="ps">Generate, print and track your QR card inventory</p>
         </div>
-        <div className="flex gap-2">
-          <button className="btn-s" onClick={printSelection}><Printer size={15} />{selected.size ? `Print ${selected.size} selected` : 'Print / Download'}</button>
-          <button className="btn-p" onClick={() => setBulkOpen(true)}><Plus size={15} />Bulk Generate</button>
+        <div className="grid grid-cols-3 gap-2 w-full sm:flex sm:w-auto [&>button]:justify-center [&>button]:px-2 sm:[&>button]:px-4 [&>button]:whitespace-nowrap">
+          <button className="btn-s" onClick={printSelection}><Printer size={15} /><span className="sm:hidden">{selected.size ? `Print ${selected.size}` : 'Print'}</span><span className="hidden sm:inline">{selected.size ? `Print ${selected.size} selected` : 'Print / Download'}</span></button>
+          {counts.all > 0 && (
+            <button className="btn-s text-rose-600 hover:bg-rose-50 hover:border-rose-200" onClick={() => setDel({})}>
+              <Trash2 size={15} /><span className="sm:hidden">{selected.size ? `Delete ${selected.size}` : 'Delete'}</span><span className="hidden sm:inline">{selected.size ? `Delete ${selected.size} selected` : 'Delete cards'}</span>
+            </button>
+          )}
+          <button className="btn-p" onClick={() => setBulkOpen(true)}><Plus size={15} /><span className="sm:hidden">Generate</span><span className="hidden sm:inline">Bulk Generate</span></button>
         </div>
       </div>
 
 
       <div className="card p-0 overflow-hidden">
         <div className="flex flex-wrap items-center gap-2 p-3 border-b border-gray-100">
-          <div className="flex gap-1 flex-wrap">
+          <div className="flex gap-1 overflow-x-auto no-scrollbar -mx-3 px-3 sm:mx-0 sm:px-0 sm:flex-wrap w-[calc(100%+1.5rem)] sm:w-auto">
             {TABS.map(([key, label, countKey]) => (
               <button key={key} onClick={() => { setStatus(key); setPage(1); }}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${status === key ? 'bg-violet-600 text-white' : 'text-gray-600 hover:bg-gray-100'}`}>
+                className={`flex-shrink-0 whitespace-nowrap px-3 py-2 sm:py-1.5 rounded-lg text-xs font-semibold transition-all ${status === key ? 'bg-violet-600 text-white' : 'text-gray-600 bg-gray-50 sm:bg-transparent hover:bg-gray-100'}`}>
                 {label} <span className="opacity-70">{counts[countKey || key] ?? 0}</span>
               </button>
             ))}
@@ -197,7 +265,43 @@ export default function QRCards() {
             {!counts.all && <button className="btn-p mt-4" onClick={() => setBulkOpen(true)}><Plus size={15} />Generate your first batch</button>}
           </div>
         ) : (
-          <div className={`overflow-x-auto transition-opacity ${isFetching ? 'opacity-70' : ''}`}>
+          <>
+          {/* Phone: stacked cards */}
+          <div className={`md:hidden divide-y divide-gray-100 transition-opacity ${isFetching ? 'opacity-70' : ''}`}>
+            <label className="flex items-center gap-3 px-4 py-2.5 bg-gray-50 text-xs font-semibold text-gray-500">
+              <input type="checkbox" className="w-4 h-4" checked={allOnPage} onChange={flipPage} /> Select all on this page
+            </label>
+            {cards.map(c => (
+              <div key={c.code} className={`px-4 py-3 ${selected.has(c.code) ? 'bg-emerald-50/50' : ''}`}>
+                <div className="flex items-center gap-3">
+                  <input type="checkbox" className="w-4 h-4 flex-shrink-0" checked={selected.has(c.code)} onChange={() => flip(c.code)} aria-label={`Select ${c.code}`} />
+                  <button onClick={() => setDetail(c)} className="flex items-center gap-1.5 font-mono font-bold text-violet-700 whitespace-nowrap">
+                    <QrCode size={15} />{c.code}
+                  </button>
+                  <span className="ml-auto"><CardBadge status={c.status} /></span>
+                </div>
+                <div className="mt-1.5 pl-7 flex items-center gap-2 text-xs text-gray-500 min-w-0">
+                  {c.business
+                    ? <Link className="font-semibold text-gray-800 truncate" to={`/admin/businesses/${c.business._id}`}>{c.business.name}</Link>
+                    : <span className="text-gray-400">No business</span>}
+                  <span className="text-gray-300">·</span>
+                  <span className="whitespace-nowrap">{c.scans} scan{c.scans === 1 ? '' : 's'}</span>
+                </div>
+                <div className="mt-2.5 pl-7 flex gap-2">
+                  {c.status === 'available' && (
+                    <Link to={`/admin/businesses/new?qr=${c.code}`} className="btn-p btn-sm flex-1 justify-center"><Link2 size={13} />Assign</Link>
+                  )}
+                  <button title="Download QR (PNG)" className="btn-g btn-sm" onClick={() => downloadFile({ url: `/cards/${c.code}/png`, fallbackName: `${c.code}.png` })}><Download size={14} /></button>
+                  <button title={c.status === 'disabled' ? 'Enable' : 'Disable'} className="btn-g btn-sm" disabled={toggle.isPending} onClick={() => toggle.mutate(c)}>
+                    {c.status === 'disabled' ? <CheckCircle2 size={14} className="text-green-600" /> : <Ban size={14} className="text-red-500" />}
+                  </button>
+                  <button title="Delete card" className="btn-g btn-sm" onClick={() => setDel({ single: c.code, status: c.status })}><Trash2 size={14} className="text-rose-500" /></button>
+                </div>
+              </div>
+            ))}
+          </div>
+          {/* Tablet & desktop: table */}
+          <div className={`hidden md:block overflow-x-auto transition-opacity ${isFetching ? 'opacity-70' : ''}`}>
             <table className="tbl">
               <thead>
                 <tr>
@@ -227,6 +331,9 @@ export default function QRCards() {
                         <button title={c.status === 'disabled' ? 'Enable' : 'Disable'} className="btn-g btn-sm" disabled={toggle.isPending} onClick={() => toggle.mutate(c)}>
                           {c.status === 'disabled' ? <CheckCircle2 size={12} className="text-green-600" /> : <Ban size={12} className="text-red-500" />}
                         </button>
+                        <button title="Delete card" className="btn-g btn-sm hover:bg-rose-50" onClick={() => setDel({ single: c.code, status: c.status })}>
+                          <Trash2 size={12} className="text-rose-500" />
+                        </button>
                       </div>
                     </td>
                   </tr>
@@ -234,6 +341,7 @@ export default function QRCards() {
               </tbody>
             </table>
           </div>
+          </>
         )}
       </div>
       {data && <Pagination page={data.page} pages={data.pages} total={data.total} limit={LIMIT} onChange={setPage} />}
@@ -241,11 +349,14 @@ export default function QRCards() {
         <div className="flex items-center gap-3 text-sm text-gray-600">
           <span><b>{selected.size}</b> selected</span>
           <button className="text-violet-600 font-semibold" onClick={() => setSelected(new Set())}>Clear</button>
+          <button className="text-rose-600 font-semibold" onClick={() => setDel({})}>Delete selected</button>
         </div>
       )}
 
       <BulkGenerate open={bulkOpen} onClose={() => setBulkOpen(false)} />
       <CardDetail card={detail} onClose={() => setDetail(null)} />
+      <DeleteCards open={!!del} onClose={() => setDel(null)} counts={counts} selected={[...selected]} single={del?.single} singleStatus={del?.status}
+        onDone={() => setSelected(s => { const n = new Set(s); if (del?.single) n.delete(del.single); else n.clear(); return n; })} />
     </div>
   );
 }

@@ -56,7 +56,7 @@ export default function Analytics() {
         ))}
       </div>
 
-      <div className="grid lg:grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <div className="card">
           <p className="font-bold text-gray-900 mb-3">Daily scans <span className="text-xs font-normal text-gray-400">· last {days} days</span></p>
           <ResponsiveContainer width="100%" height={220}>
@@ -84,7 +84,7 @@ export default function Analytics() {
         </div>
       </div>
 
-      <div className="grid lg:grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
         <RankTable title="Business-wise scans" rows={byBusiness} empty="No scans yet"
           render={r => (r.id && r.name !== '(deleted business)'
             ? <Link to={`/admin/businesses/${r.id}`} className="font-medium text-gray-700 hover:text-violet-700 truncate">{r.name}</Link>

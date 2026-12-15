@@ -1,235 +1,169 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useLocation, Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import toast from 'react-hot-toast';
-import { ArrowLeft, Eye, FileDown, Archive, Printer, ImagePlus, X, Scissors } from 'lucide-react';
+import { ArrowLeft, FileDown, Image as ImageIcon, Check, Eye } from 'lucide-react';
 import api from '../../lib/api';
 import { saveBlob, errorMessage, toFormData } from '../../lib/download';
 import { Spinner } from '../../components/UI';
 
-const CARD_PRESETS = [
-  { key: 'standee', label: 'Standee 55×85', w: 55, h: 85 },
-  { key: 'business', label: 'Business card 85×55', w: 85, h: 55 },
-  { key: 'square', label: 'Square 60×60', w: 60, h: 60 },
-  { key: 'sticker', label: 'Sticker 40×40', w: 40, h: 40 },
-  { key: 'table', label: 'Table tent 100×140', w: 100, h: 140 },
-  { key: 'custom', label: 'Custom size' },
-];
-
-const Field = ({ label, children, hint }) => (
-  <div>
-    <label className="lbl text-xs">{label}</label>
-    {children}
-    {hint && <p className="text-[11px] text-gray-400 mt-1">{hint}</p>}
-  </div>
-);
+/**
+ * Fixed print layout: A4 portrait, ONE large QR card centred on each page.
+ * No settings to choose — just pick which cards and download.
+ */
+const PRINT_LAYOUT = {
+  page: 'A4', orientation: 'portrait',
+  cardWidth: 140, cardHeight: 180, margin: 10, gap: 0,
+  cropMarks: false, cutLines: false, showId: true,
+  headline: 'Scan Me', brandText: '', color: '#111827',
+};
 
 export default function PrintCards() {
   const { state } = useLocation();
-  const [sel, setSel] = useState(() => ({
-    mode: state?.codes ? 'codes' : state?.batchId ? 'batch' : 'status',
-    codes: state?.codes || [],
-    batchId: state?.batchId || '',
-    status: state?.status || 'available',
-    from: '', to: '',
-    label: state?.label || '',
-  }));
-  const [o, setO] = useState({
-    page: 'A4', orientation: 'portrait', pageWidth: 210, pageHeight: 297,
-    preset: 'standee', cardWidth: 55, cardHeight: 85, margin: 10, gap: 6,
-    cropMarks: true, cutLines: false, showId: true,
-    headline: 'Scan Me', brandText: '', color: '#111827',
-  });
-  const [logo, setLogo] = useState(null);
-  const [previewUrl, setPreviewUrl] = useState(null);
+  const fromState = state?.codes ? { codes: state.codes } : state?.batchId ? { batchId: state.batchId } : null;
+  const [which, setWhich] = useState(fromState ? 'given' : 'available');
   const [busy, setBusy] = useState('');
-  const previewRef = useRef(null);
-  const set = (k) => (e) => setO(p => ({ ...p, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value }));
+
+  const { data: counts } = useQuery({
+    queryKey: ['cards', 'counts'],
+    queryFn: () => api.get('/cards', { params: { limit: 1 } }).then(r => r.data.counts),
+  });
+
+  const options = [
+    fromState && { key: 'given', label: state?.label || 'Selected cards', count: state?.codes?.length },
+    { key: 'available', label: 'Available cards', count: counts?.available },
+    { key: 'all', label: 'All cards', count: counts?.all },
+  ].filter(Boolean);
 
   const selection = useMemo(() => {
-    if (sel.mode === 'codes') return { codes: sel.codes };
-    if (sel.mode === 'batch') return { batchId: sel.batchId };
-    if (sel.mode === 'range') return { from: sel.from, to: sel.to };
-    return { status: sel.status };
-  }, [sel]);
+    if (which === 'given') return fromState;
+    if (which === 'available') return { status: 'available' };
+    return { status: 'all' };
+  }, [which]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const { data: counts } = useQuery({ queryKey: ['cards', 'counts'], queryFn: () => api.get('/cards', { params: { limit: 1 } }).then(r => r.data.counts) });
-
-  // Live "N cards per page" from the server's own layout engine (same maths as the PDF)
-  const [layout, setLayout] = useState(null);
-  useEffect(() => {
-    const t = setTimeout(() => api.post('/cards/layout', o).then(r => setLayout(r.data)).catch(() => setLayout(null)), 250);
-    return () => clearTimeout(t);
-  }, [o]);
-
-  useEffect(() => () => previewUrl && URL.revokeObjectURL(previewUrl), [previewUrl]);
-
-  const body = () => toFormData({ ...selection, ...o, logo });
-
-  const run = async (kind) => {
+  const download = async (kind) => {
     setBusy(kind);
     try {
-      const url = kind === 'zip' ? '/cards/zip' : `/cards/print${kind === 'preview' ? '?preview=1' : ''}`;
-      const res = await api.post(url, body(), { responseType: 'blob' });
+      const url = kind === 'zip' ? '/cards/zip' : '/cards/print';
+      const res = await api.post(url, toFormData({ ...selection, ...PRINT_LAYOUT }), { responseType: 'blob' });
       const cd = res.headers['content-disposition'] || '';
       const name = /filename="?([^";]+)"?/.exec(cd)?.[1] || (kind === 'zip' ? 'qr-cards.zip' : 'qr-cards.pdf');
-      if (kind === 'preview') {
-        if (previewUrl) URL.revokeObjectURL(previewUrl);
-        setPreviewUrl(URL.createObjectURL(new Blob([res.data], { type: 'application/pdf' })));
-        const total = res.headers['x-cards'], pages = res.headers['x-total-pages'];
-        toast.success(`Preview ready · ${total} cards on ${pages} page${pages === '1' ? '' : 's'}${Number(pages) > 2 ? ' (first 2 shown)' : ''}`);
-        setTimeout(() => previewRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
-      } else {
-        saveBlob(res.data, name);
-        toast.success(kind === 'zip' ? 'ZIP downloaded' : 'PDF downloaded');
-      }
+      saveBlob(res.data, name);
+      const n = res.headers['x-cards'];
+      toast.success(kind === 'zip' ? 'Images downloaded' : `PDF downloaded${n ? ` · ${n} page${n === '1' ? '' : 's'}` : ''}`);
     } catch (e) {
-      toast.error(await errorMessage(e));
-    } finally { setBusy(''); }
+      toast.error(await errorMessage(e, 'Download failed'));
+    } finally {
+      setBusy('');
+    }
   };
 
-  const fits = layout && layout.perPage > 0;
+  const selectedCount = options.find(o => o.key === which)?.count;
+  const empty = selectedCount === 0;
+
+  // Live preview: the first cards exactly as they print (same layout as the PDF),
+  // drawn as images on A4-shaped pages — works on every browser, including phones.
+  const [preview, setPreview] = useState({ pages: [], loading: false });
+  useEffect(() => {
+    if (empty || (which !== 'given' && counts === undefined)) { setPreview({ pages: [], loading: false }); return; }
+    let cancelled = false;
+    const urls = [];
+    setPreview(p => ({ ...p, loading: true }));
+    (async () => {
+      let codes;
+      if (selection.codes) codes = [...selection.codes].sort();
+      else {
+        const params = { limit: 2, ...(selection.batchId ? { batchId: selection.batchId } : {}), ...(selection.status && selection.status !== 'all' ? { status: selection.status } : {}) };
+        codes = (await api.get('/cards', { params })).data.cards.map(c => c.code).sort();
+      }
+      const pages = [];
+      for (const code of codes.slice(0, 2)) {
+        const res = await api.get(`/cards/${encodeURIComponent(code)}/svg`, { params: PRINT_LAYOUT, responseType: 'blob' });
+        const url = URL.createObjectURL(new Blob([res.data], { type: 'image/svg+xml' }));
+        urls.push(url);
+        pages.push({ code, url });
+      }
+      if (!cancelled) setPreview({ pages, loading: false });
+    })().catch(() => !cancelled && setPreview({ pages: [], loading: false }));
+    return () => { cancelled = true; urls.forEach(u => URL.revokeObjectURL(u)); };
+  }, [selection, empty, counts === undefined]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
-    <div className="space-y-5">
+    <div className="grid lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-6 items-start">
+    <div className="space-y-5 min-w-0">
       <div className="flex items-center gap-3">
         <Link to="/admin/cards" className="p-2 rounded-xl hover:bg-white text-gray-500"><ArrowLeft size={18} /></Link>
         <div>
-          <h1 className="ph">Print QR Cards</h1>
-          <p className="ps">Print-ready PDF with crop marks, or a ZIP of individual cards</p>
+          <h1 className="ph">Download QR cards</h1>
+          <p className="ps">One QR card per A4 page — ready to print.</p>
         </div>
       </div>
 
-      <div className="grid lg:grid-cols-[360px_1fr] gap-5 items-start">
-        {/* Options */}
-        <div className="space-y-4">
-          <div className="card space-y-3">
-            <p className="font-bold text-gray-900 text-sm">1. Which cards?</p>
-            <select className="sel" value={sel.mode} onChange={e => setSel(s => ({ ...s, mode: e.target.value }))}>
-              {sel.codes.length > 0 && <option value="codes">{sel.codes.length} selected cards</option>}
-              {sel.batchId && <option value="batch">Generated batch {sel.label && `(${sel.label})`}</option>}
-              <option value="status">By status</option>
-              <option value="range">ID range</option>
-            </select>
-            {sel.mode === 'status' && (
-              <select className="sel" value={sel.status} onChange={e => setSel(s => ({ ...s, status: e.target.value }))}>
-                <option value="available">Available ({counts?.available ?? '…'})</option>
-                <option value="all">All cards ({counts?.all ?? '…'})</option>
-                <option value="assigned">Assigned ({counts?.assigned ?? '…'})</option>
-                <option value="published">Published ({counts?.published ?? '…'})</option>
-              </select>
-            )}
-            {sel.mode === 'range' && (
-              <div className="grid grid-cols-2 gap-2">
-                <input className="inp font-mono uppercase" placeholder="QR-00001" value={sel.from} onChange={e => setSel(s => ({ ...s, from: e.target.value.toUpperCase() }))} />
-                <input className="inp font-mono uppercase" placeholder="QR-00100" value={sel.to} onChange={e => setSel(s => ({ ...s, to: e.target.value.toUpperCase() }))} />
-              </div>
-            )}
-          </div>
-
-          <div className="card space-y-3">
-            <p className="font-bold text-gray-900 text-sm">2. Paper & card size</p>
-            <div className="grid grid-cols-2 gap-2">
-              <Field label="Paper">
-                <select className="sel" value={o.page} onChange={set('page')}>
-                  <option value="A4">A4</option><option value="A5">A5</option><option value="A3">A3</option>
-                  <option value="LETTER">US Letter</option><option value="custom">Custom</option>
-                </select>
-              </Field>
-              <Field label="Orientation">
-                <select className="sel" value={o.orientation} onChange={set('orientation')}>
-                  <option value="portrait">Portrait</option><option value="landscape">Landscape</option>
-                </select>
-              </Field>
-            </div>
-            {o.page === 'custom' && (
-              <div className="grid grid-cols-2 gap-2">
-                <Field label="Page width (mm)"><input className="inp" type="number" value={o.pageWidth} onChange={set('pageWidth')} /></Field>
-                <Field label="Page height (mm)"><input className="inp" type="number" value={o.pageHeight} onChange={set('pageHeight')} /></Field>
-              </div>
-            )}
-            <Field label="Card size">
-              <select className="sel" value={o.preset} onChange={e => {
-                const p = CARD_PRESETS.find(x => x.key === e.target.value);
-                setO(s => ({ ...s, preset: p.key, ...(p.w ? { cardWidth: p.w, cardHeight: p.h } : {}) }));
-              }}>
-                {CARD_PRESETS.map(p => <option key={p.key} value={p.key}>{p.label}</option>)}
-              </select>
-            </Field>
-            {o.preset === 'custom' && (
-              <div className="grid grid-cols-2 gap-2">
-                <Field label="Card width (mm)"><input className="inp" type="number" value={o.cardWidth} onChange={set('cardWidth')} /></Field>
-                <Field label="Card height (mm)"><input className="inp" type="number" value={o.cardHeight} onChange={set('cardHeight')} /></Field>
-              </div>
-            )}
-            <div className="grid grid-cols-2 gap-2">
-              <Field label="Page margin (mm)"><input className="inp" type="number" min={0} value={o.margin} onChange={set('margin')} /></Field>
-              <Field label="Gap between (mm)"><input className="inp" type="number" min={0} value={o.gap} onChange={set('gap')} /></Field>
-            </div>
-            <div className={`text-xs font-semibold px-3 py-2 rounded-lg ${fits ? 'bg-violet-50 text-violet-700' : 'bg-red-50 text-red-600'}`}>
-              {layout ? (fits ? `${layout.cols} × ${layout.rows} = ${layout.perPage} cards per page` : 'Card does not fit on this page — reduce size or margins') : 'Calculating…'}
-            </div>
-            <div className="flex flex-wrap gap-x-4 gap-y-2 text-sm">
-              <label className="flex items-center gap-2"><input type="checkbox" checked={o.cropMarks} onChange={set('cropMarks')} />Crop marks</label>
-              <label className="flex items-center gap-2"><input type="checkbox" checked={o.cutLines} onChange={set('cutLines')} /><Scissors size={13} />Dashed cut lines</label>
-            </div>
-          </div>
-
-          <div className="card space-y-3">
-            <p className="font-bold text-gray-900 text-sm">3. Card design</p>
-            <Field label="Headline (top of card)"><input className="inp" maxLength={40} value={o.headline} onChange={set('headline')} placeholder="Scan Me" /></Field>
-            <Field label="Branding line (bottom)"><input className="inp" maxLength={60} value={o.brandText} onChange={set('brandText')} placeholder="e.g. TapGrow · tapgrow.in" /></Field>
-            <div className="grid grid-cols-2 gap-2 items-end">
-              <Field label="QR colour" hint="Dark colours scan best">
-                <div className="flex items-center gap-2">
-                  <input type="color" value={o.color} onChange={set('color')} className="w-10 h-10 rounded-lg border border-gray-200 cursor-pointer" />
-                  <span className="font-mono text-xs text-gray-500">{o.color}</span>
-                </div>
-              </Field>
-              <label className="flex items-center gap-2 text-sm pb-6"><input type="checkbox" checked={o.showId} onChange={set('showId')} />Print QR ID</label>
-            </div>
-            <Field label="Logo (optional, PNG/JPG)">
-              {logo ? (
-                <div className="flex items-center gap-2 p-2 rounded-xl bg-gray-50 border border-gray-100">
-                  <img src={URL.createObjectURL(logo)} alt="" className="h-8 w-8 object-contain" />
-                  <span className="text-xs truncate flex-1">{logo.name}</span>
-                  <button className="p-1 text-gray-400 hover:text-red-500" onClick={() => setLogo(null)}><X size={14} /></button>
-                </div>
-              ) : (
-                <label className="btn-g w-full justify-center cursor-pointer">
-                  <ImagePlus size={14} />Upload logo
-                  <input type="file" accept="image/png,image/jpeg" className="hidden" onChange={e => setLogo(e.target.files?.[0] || null)} />
-                </label>
-              )}
-            </Field>
-          </div>
-
-          <div className="grid grid-cols-1 gap-2">
-            <button className="btn-s justify-center" disabled={!!busy || !fits} onClick={() => run('preview')}>
-              {busy === 'preview' ? <Spinner size="sm" /> : <Eye size={15} />}Print preview
+      <div className="card space-y-3">
+        <p className="lbl mb-0">Which cards?</p>
+        <div className="grid gap-2">
+          {options.map(o => (
+            <button key={o.key} type="button" onClick={() => setWhich(o.key)}
+              className={`flex items-center gap-3 p-3.5 rounded-xl border text-left transition-all ${which === o.key ? 'border-emerald-500 bg-emerald-50/60 ring-4 ring-emerald-500/10' : 'border-gray-200 hover:border-gray-300 bg-white'}`}>
+              <span className={`w-5 h-5 rounded-full grid place-items-center flex-shrink-0 ${which === o.key ? 'bg-emerald-600 text-white' : 'border-2 border-gray-300'}`}>
+                {which === o.key && <Check size={12} strokeWidth={3} />}
+              </span>
+              <span className="flex-1 text-sm font-semibold text-gray-800">{o.label}</span>
+              {o.count != null && <span className="text-xs font-semibold text-gray-500 tabular-nums">{o.count} card{o.count === 1 ? '' : 's'}</span>}
             </button>
-            <button className="btn-p justify-center" disabled={!!busy || !fits} onClick={() => run('pdf')}>
-              {busy === 'pdf' ? <Spinner size="sm" /> : <FileDown size={15} />}Download PDF
-            </button>
-            <button className="btn-g justify-center" disabled={!!busy} onClick={() => run('zip')}>
-              {busy === 'zip' ? <Spinner size="sm" /> : <Archive size={15} />}Download ZIP (SVG cards + PNG + CSV)
-            </button>
-          </div>
-        </div>
-
-        {/* Preview */}
-        <div ref={previewRef} className="card p-3 lg:sticky lg:top-6">
-          {previewUrl ? (
-            <iframe title="Print preview" src={previewUrl} className="w-full h-[80vh] rounded-xl border border-gray-100 bg-gray-100" />
-          ) : (
-            <div className="h-[60vh] flex flex-col items-center justify-center text-center text-gray-400 gap-3">
-              <Printer size={40} className="text-violet-200" />
-              <p className="text-sm max-w-xs">Choose your options and click <b className="text-gray-600">Print preview</b> to see the exact PDF that will be printed.</p>
-              <p className="text-xs">Tip: print at <b>100% / Actual size</b> — not "Fit to page" — so card sizes stay exact.</p>
-            </div>
-          )}
+          ))}
         </div>
       </div>
+
+      <div className="grid sm:grid-cols-2 gap-3">
+        <button onClick={() => download('pdf')} disabled={!!busy || empty}
+          className="card text-left hover:shadow-md hover:border-emerald-200 transition-all disabled:opacity-50 disabled:cursor-not-allowed group">
+          <div className="w-11 h-11 rounded-xl bg-emerald-50 grid place-items-center mb-3">
+            {busy === 'pdf' ? <Spinner size="sm" /> : <FileDown size={20} className="text-emerald-600" />}
+          </div>
+          <p className="font-bold text-gray-900">Download PDF</p>
+          <p className="text-xs text-gray-500 mt-0.5">Print-ready · one QR card per page</p>
+        </button>
+        <button onClick={() => download('zip')} disabled={!!busy || empty}
+          className="card text-left hover:shadow-md hover:border-emerald-200 transition-all disabled:opacity-50 disabled:cursor-not-allowed group">
+          <div className="w-11 h-11 rounded-xl bg-sky-50 grid place-items-center mb-3">
+            {busy === 'zip' ? <Spinner size="sm" /> : <ImageIcon size={20} className="text-sky-600" />}
+          </div>
+          <p className="font-bold text-gray-900">Download images</p>
+          <p className="text-xs text-gray-500 mt-0.5">ZIP of PNG + SVG for every card</p>
+        </button>
+      </div>
+      {empty && <p className="text-sm text-amber-600">No cards in this group yet.</p>}
+    </div>
+
+    {/* Preview */}
+    <div className="card p-0 overflow-hidden lg:sticky lg:top-6 min-w-0">
+      <div className="flex items-center justify-between px-4 py-3 border-b border-gray-100">
+        <p className="text-sm font-semibold text-gray-800 flex items-center gap-2"><Eye size={15} className="text-emerald-600" />Preview</p>
+        {!empty && selectedCount != null && (
+          <span className="text-xs text-gray-500">{selectedCount} page{selectedCount === 1 ? '' : 's'}{selectedCount > 2 ? ' · first 2 shown' : ''}</span>
+        )}
+      </div>
+      <div className="relative bg-gray-100 p-4 sm:p-6 min-h-[320px]">
+        {empty ? (
+          <div className="absolute inset-0 grid place-items-center text-sm text-gray-400">Nothing to preview</div>
+        ) : (
+          <div className={`grid gap-4 ${preview.pages.length > 1 ? 'grid-cols-2' : 'grid-cols-1 max-w-[280px] mx-auto'}`}>
+            {preview.pages.map(p => (
+              <figure key={p.code} className="min-w-0">
+                {/* A4 page (210×297 mm) with the 140×180 mm card centred, as in the PDF */}
+                <div className="relative bg-white aspect-[210/297] shadow-[0_4px_14px_-4px_rgba(15,23,42,.18)] ring-1 ring-black/5">
+                  <img src={p.url} alt={`QR card ${p.code}`}
+                    className="absolute" style={{ left: `${(35 / 210) * 100}%`, top: `${(58.5 / 297) * 100}%`, width: `${(140 / 210) * 100}%`, height: `${(180 / 297) * 100}%` }} />
+                </div>
+                <figcaption className="text-[11px] text-gray-500 text-center mt-2 font-mono">{p.code}</figcaption>
+              </figure>
+            ))}
+          </div>
+        )}
+        {preview.loading && <div className="absolute inset-0 grid place-items-center bg-gray-100/70"><Spinner /></div>}
+      </div>
+    </div>
     </div>
   );
 }

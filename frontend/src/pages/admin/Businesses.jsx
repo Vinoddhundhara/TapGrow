@@ -48,15 +48,15 @@ export default function Businesses() {
           <h1 className="ph">Businesses</h1>
           <p className="ps">Every business linked to a QR card</p>
         </div>
-        <Link to="/admin/businesses/new" className="btn-p"><Plus size={15} />Register Business</Link>
+        <Link to="/admin/businesses/new" className="btn-p w-full sm:w-auto justify-center"><Plus size={15} />Register Business</Link>
       </div>
 
       <div className="card p-0 overflow-hidden">
         <div className="flex flex-wrap items-center gap-2 p-3 border-b border-gray-100">
-          <div className="flex gap-1">
+          <div className="flex gap-1 overflow-x-auto no-scrollbar -mx-3 px-3 sm:mx-0 sm:px-0 w-[calc(100%+1.5rem)] sm:w-auto">
             {[['', 'All'], ['published', 'Published'], ['draft', 'Draft'], ['unpublished', 'Unpublished']].map(([k, l]) => (
               <button key={k} onClick={() => setStatus(k)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold ${status === k ? 'bg-violet-600 text-white' : 'text-gray-600 hover:bg-gray-100'}`}>{l}</button>
+                className={`flex-shrink-0 whitespace-nowrap px-3 py-2 sm:py-1.5 rounded-lg text-xs font-semibold ${status === k ? 'bg-violet-600 text-white' : 'text-gray-600 bg-gray-50 sm:bg-transparent hover:bg-gray-100'}`}>{l}</button>
             ))}
           </div>
           <div className="relative ml-auto w-full sm:w-72">
@@ -72,7 +72,43 @@ export default function Businesses() {
             {!search && !status && <Link to="/admin/businesses/new" className="btn-p mt-4"><Plus size={15} />Register your first business</Link>}
           </div>
         ) : (
-          <div className="overflow-x-auto">
+          <>
+          {/* Phone: stacked cards */}
+          <div className="md:hidden divide-y divide-gray-100">
+            {list.map(b => (
+              <div key={b._id} className="px-4 py-3">
+                <Link to={`/admin/businesses/${b._id}`} className="flex items-center gap-3 min-w-0">
+                  <div className="w-11 h-11 rounded-xl bg-violet-50 overflow-hidden flex items-center justify-center flex-shrink-0">
+                    {b.logo ? <img src={b.logo} alt="" className="w-full h-full object-cover" /> : <Store size={17} className="text-violet-400" />}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="font-semibold text-gray-900 truncate">{b.name}</p>
+                    <p className="text-xs text-gray-500 truncate">
+                      {categoryLabel(b.category)}{b.city ? ` · ${b.city}` : ''}
+                    </p>
+                  </div>
+                  <BizBadge status={b.status} />
+                </Link>
+                <div className="mt-2 pl-14 flex items-center gap-2 text-xs text-gray-500">
+                  {b.qrCode ? <span className="inline-flex items-center gap-1 font-mono font-bold text-violet-700 whitespace-nowrap"><QrCode size={12} />{b.qrCode}</span> : <span className="font-semibold text-amber-600">No QR card</span>}
+                  <span className="text-gray-300">·</span>
+                  <span className="whitespace-nowrap">{b.scans} scan{b.scans === 1 ? '' : 's'}</span>
+                </div>
+                <div className="mt-2.5 pl-14 flex gap-2">
+                  <button className={`${b.status === 'published' ? 'btn-g' : 'btn-p'} btn-sm flex-1 justify-center`} disabled={pub.isPending || (!b.qrCode && b.status !== 'published')}
+                    onClick={() => pub.mutate(b)}>
+                    {b.status === 'published' ? <><EyeOff size={13} />Unpublish</> : <><Eye size={13} />{b.qrCode ? 'Publish' : 'Assign a card first'}</>}
+                  </button>
+                  <Link to={`/admin/businesses/${b._id}`} className="btn-g btn-sm" title="Edit"><Pencil size={14} /></Link>
+                  {b.status === 'published' && b.qrCode && (
+                    <a href={`/q/${b.qrCode}`} target="_blank" rel="noreferrer" className="btn-g btn-sm" title="Open live page"><ExternalLink size={14} /></a>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+          {/* Tablet & desktop: table */}
+          <div className="hidden md:block overflow-x-auto">
             <table className="tbl">
               <thead><tr><th>Business</th><th>QR card</th><th>Status</th><th>Scans</th><th>Updated</th><th className="text-right">Actions</th></tr></thead>
               <tbody>
@@ -110,6 +146,7 @@ export default function Businesses() {
               </tbody>
             </table>
           </div>
+          </>
         )}
       </div>
     </div>

@@ -185,6 +185,46 @@ router.get('/cards/available', (req, res) => {
   res.json({ success: true, codes: list });
 });
 
+/**
+ * Delete cards permanently — by `codes` (array) or by `status`
+ * (available | assigned | published | disabled | all).
+ * A card in use is released first: its business stays (unpublished, no QR) and
+ * can be given another card. Scan history is kept. Deleted IDs are never reused,
+ * and a deleted card's printed QR shows "not found".
+ */
+const CARD_STATUSES = ['available', 'assigned', 'published', 'disabled', 'all'];
+router.post('/cards/delete', (req, res) => {
+  const codes = Array.isArray(req.body.codes) ? req.body.codes.map(c => String(c).toUpperCase()) : null;
+  const status = req.body.status;
+  if (!codes?.length && !CARD_STATUSES.includes(status)) throw httpError(400, 'Choose cards to delete');
+
+  const result = db.transaction(TX, (t) => {
+    const bizById = new Map(t.businesses.map(b => [b._id, b]));
+    const activeByCode = new Map(t.qrAssignments.filter(a => a.status === 'active').map(a => [a.qrCode, a]));
+    const wanted = codes ? new Set(codes) : null;
+    const doomed = t.qrCards.filter(c => (wanted ? wanted.has(c.code) : status === 'all' || cardStatus(c, activeByCode, bizById) === status));
+    if (!doomed.length) throw httpError(404, 'No matching cards to delete');
+
+    const released = [];
+    for (const card of doomed) {
+      const a = activeByCode.get(card.code);
+      const b = a && bizById.get(a.businessId);
+      if (b) { unassignInTx(t, b); b.updatedAt = now(); released.push(b.name); }
+      else if (a) { a.status = 'ended'; a.endedAt = now(); }
+    }
+    const gone = new Set(doomed.map(c => c.code));
+    t.qrCards = t.qrCards.filter(c => !gone.has(c.code));
+    return { deleted: doomed.length, codes: [...gone].sort(), released };
+  });
+
+  const range = result.codes.length > 1 ? `${result.codes[0]} – ${result.codes[result.codes.length - 1]}` : result.codes[0];
+  db.insert('activityLogs', {
+    action: 'QR_DELETED',
+    desc: `${result.deleted} QR card${result.deleted === 1 ? '' : 's'} deleted (${range})${result.released.length ? ` · released from ${result.released.length} business${result.released.length === 1 ? '' : 'es'}` : ''}`,
+  });
+  res.json({ success: true, ...result });
+});
+
 router.patch('/cards/:code/disable', (req, res) => {
   const code = req.params.code.toUpperCase();
   const disabled = req.body.disabled !== false;
