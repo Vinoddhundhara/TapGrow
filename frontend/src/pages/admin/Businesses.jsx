@@ -3,6 +3,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import { Store, Plus, Search, Eye, EyeOff, Pencil, QrCode, ExternalLink } from 'lucide-react';
+import { businessPath } from '../../lib/slug';
 import api from '../../lib/api';
 import { errorMessage } from '../../lib/download';
 import { PageLoader } from '../../components/UI';
@@ -101,7 +102,7 @@ export default function Businesses() {
                   </button>
                   <Link to={`/admin/businesses/${b._id}`} className="btn-g btn-sm" title="Edit"><Pencil size={14} /></Link>
                   {b.status === 'published' && b.qrCode && (
-                    <a href={`/q/${b.qrCode}`} target="_blank" rel="noreferrer" className="btn-g btn-sm" title="Open live page"><ExternalLink size={14} /></a>
+                    <a href={businessPath(b.name, b.qrCode)} target="_blank" rel="noreferrer" className="btn-g btn-sm" title="Open live page"><ExternalLink size={14} /></a>
                   )}
                 </div>
               </div>
@@ -132,7 +133,7 @@ export default function Businesses() {
                     <td>
                       <div className="flex gap-1 justify-end">
                         {b.status === 'published' && b.qrCode && (
-                          <a href={`/q/${b.qrCode}`} target="_blank" rel="noreferrer" className="btn-g btn-sm" title="Open live page"><ExternalLink size={12} /></a>
+                          <a href={businessPath(b.name, b.qrCode)} target="_blank" rel="noreferrer" className="btn-g btn-sm" title="Open live page"><ExternalLink size={12} /></a>
                         )}
                         <Link to={`/admin/businesses/${b._id}`} className="btn-g btn-sm" title="Edit"><Pencil size={12} /></Link>
                         <button className={b.status === 'published' ? 'btn-g btn-sm' : 'btn-p btn-sm'} disabled={pub.isPending || (!b.qrCode && b.status !== 'published')}

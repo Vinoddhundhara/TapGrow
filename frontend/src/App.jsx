@@ -29,6 +29,7 @@ export default function App() {
       <Route path="/login" element={<Login />} />
       {/* Permanent dynamic QR URL printed on every card */}
       <Route path="/q/:code" element={<QRPage />} />
+      {/* Readable link: /business-name/K7M3P (printed cards keep using /q/K7M3P) */}
 
       {/* Admin */}
       <Route path="/admin" element={<Guard><AdminLayout /></Guard>}>
@@ -43,6 +44,7 @@ export default function App() {
       </Route>
 
       <Route path="/" element={<Navigate to="/admin" replace />} />
+      <Route path="/:slug/:code" element={<QRPage />} />
       <Route path="*" element={<Navigate to="/admin" replace />} />
     </Routes>
     </Suspense>

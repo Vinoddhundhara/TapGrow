@@ -214,6 +214,7 @@ test('6–9. register a business on an available QR, publish, scan', async () =>
 
   const live = await scan('QR-00001');
   assert.equal(live.body.type, 'business');
+  assert.equal(live.body.slug, 'spice-garden', 'readable link: /spice-garden/QR-00001');
   assert.equal(live.body.business.name, 'Spice Garden');
   assert.equal(live.body.business.items[0].name, 'Paneer Tikka');
   assert.equal(live.body.business._id, undefined, 'internal id not exposed');
@@ -398,4 +399,39 @@ test('deleting cards: by code, by status, in-use cards release their business, I
   // IDs are never reused after deletion
   const again = await api('POST', '/api/cards/bulk', { quantity: 1, prefix: 'DEL' });
   assert.equal(again.body.cards?.[0]?.code ?? again.body.from, 'DEL-00005');
+});
+
+test('business names become safe readable links', () => {
+  const { slugify } = require('../src/qrSystem');
+  assert.equal(slugify('Saffron Table & Café'), 'saffron-table-and-cafe');
+  assert.equal(slugify('  Dr. Mehta’s   Clinic!! '), 'dr-mehta-s-clinic');
+  assert.equal(slugify('शिव भोजनालय'), 'business', 'names with no Latin letters still get a link');
+  assert.equal(slugify('Admin'), 'admin-page', 'never clashes with app pages');
+  assert.equal(slugify('Q'), 'q-page');
+  assert.ok(slugify('x'.repeat(200)).length <= 60);
+});
+
+test('new cards get short, unique, easy-to-read codes that are never reused', async () => {
+  const r = await api('POST', '/api/cards/bulk', { quantity: 300 });
+  assert.equal(r.status, 201, JSON.stringify(r.body));
+  const fresh = (await api('GET', `/api/cards?batchId=${r.body.batchId}&limit=500`)).body.cards;
+  assert.equal(fresh.length, 300);
+  assert.equal(new Set(fresh.map(c => c.code)).size, 300, 'unique');
+  fresh.forEach(c => {
+    assert.match(c.code, /^[2-9A-HJKMNP-Z]{5}$/, 'five readable characters, no 0/O/1/I/L');
+    assert.equal(c.permanentUrl, `https://cards.example.com/q/${c.code}`);
+  });
+
+  // a short code scans like any other (case doesn't matter)
+  const s = await scan(fresh[0].code.toLowerCase());
+  assert.equal(s.body.type, 'unassigned');
+
+  // never reuses a code that exists or that a deleted card used
+  const { shortCode } = require('../src/qrSystem');
+  const taken = new Set(fresh.map(c => c.code));
+  for (let i = 0; i < 2000; i++) assert.ok(!taken.has(shortCode(taken)));
+  await api('POST', '/api/cards/delete', { codes: [fresh[0].code] });
+  const again = await api('POST', '/api/cards/bulk', { quantity: 50 });
+  const next = (await api('GET', `/api/cards?batchId=${again.body.batchId}&limit=500`)).body.cards;
+  assert.ok(!next.some(c => c.code === fresh[0].code), 'deleted code not handed out again');
 });

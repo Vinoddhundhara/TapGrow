@@ -28,10 +28,9 @@ function BulkGenerate({ open, onClose }) {
   const qc = useQueryClient();
   const navigate = useNavigate();
   const [qty, setQty] = useState(100);
-  const [prefix, setPrefix] = useState('QR');
   const [done, setDone] = useState(null);
   const m = useMutation({
-    mutationFn: () => api.post('/cards/bulk', { quantity: Number(qty), prefix }).then(r => r.data),
+    mutationFn: () => api.post('/cards/bulk', { quantity: Number(qty) }).then(r => r.data),
     onSuccess: (d) => {
       setDone(d);
       qc.invalidateQueries({ queryKey: ['cards'] });
@@ -49,11 +48,11 @@ function BulkGenerate({ open, onClose }) {
           <div className="w-14 h-14 rounded-2xl bg-green-100 text-green-600 flex items-center justify-center mx-auto"><CheckCircle2 size={28} /></div>
           <div>
             <p className="font-bold text-gray-900 text-lg">{done.count} cards ready</p>
-            <p className="text-sm text-gray-500 font-mono">{done.from} → {done.to}</p>
+            <p className="text-sm text-gray-500">Each has its own short code, e.g. <span className="font-mono font-semibold">{done.from}</span></p>
           </div>
           <div className="flex gap-2 justify-center">
             <button className="btn-s" onClick={close}>Close</button>
-            <button className="btn-p" onClick={() => navigate('/admin/cards/print', { state: { batchId: done.batchId, label: `${done.from} → ${done.to}` } })}>
+            <button className="btn-p" onClick={() => navigate('/admin/cards/print', { state: { batchId: done.batchId, label: `New batch · ${done.count} cards` } })}>
               <Printer size={15} />Print these cards
             </button>
           </div>
@@ -72,12 +71,11 @@ function BulkGenerate({ open, onClose }) {
             </div>
             <input className="inp" type="number" min={1} max={2000} value={qty} onChange={e => setQty(e.target.value)} placeholder="Custom quantity (1–2000)" />
           </div>
-          <div>
-            <label className="lbl">ID prefix</label>
-            <input className="inp font-mono uppercase" maxLength={8} value={prefix} onChange={e => setPrefix(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))} />
-            <p className="text-xs text-gray-400 mt-1">IDs continue from the last number, e.g. <span className="font-mono">{prefix || 'QR'}-00001</span>. IDs are never reused.</p>
-          </div>
-          <button className="btn-p w-full justify-center" disabled={m.isPending || !qty || qty < 1 || qty > 2000 || !prefix}>
+          <p className="text-xs text-gray-500 bg-gray-50 rounded-xl px-3 py-2.5">
+            Each card gets a short, unique 5-character code like <span className="font-mono font-semibold text-gray-700">K7M3P</span>.
+            Codes are never reused, and look-alike characters (0/O, 1/I/L) are left out so they're easy to read.
+          </p>
+          <button className="btn-p w-full justify-center" disabled={m.isPending || !qty || qty < 1 || qty > 2000}>
             {m.isPending ? <Spinner size="sm" /> : <QrCode size={16} />} Generate {qty || 0} QR cards
           </button>
         </form>

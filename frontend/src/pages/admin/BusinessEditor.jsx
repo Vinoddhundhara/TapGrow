@@ -6,6 +6,7 @@ import {
   ArrowLeft, Save, Rocket, Eye, EyeOff, Trash2, ImagePlus, X, Plus, QrCode, Smartphone,
   Store, Phone, MapPin, ListChecks, Share2, Star, ExternalLink, History, Unlink,
 } from 'lucide-react';
+import { businessPath } from '../../lib/slug';
 import api from '../../lib/api';
 import { errorMessage, toFormData } from '../../lib/download';
 import { Modal, PageLoader, Spinner } from '../../components/UI';
@@ -168,7 +169,7 @@ export default function BusinessEditor() {
 
   const status = original?.status || 'draft';
   const published = status === 'published';
-  const liveUrl = original?.qrCode ? `${window.location.origin}/q/${original.qrCode}` : null;
+  const liveUrl = original?.qrCode ? `${window.location.origin}${businessPath(original.name, original.qrCode)}` : null;
   const busy = save.isPending;
 
   const actions = (

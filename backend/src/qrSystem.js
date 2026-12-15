@@ -67,6 +67,30 @@ function publicBusiness(b) {
   return out;
 }
 
+/** URL-friendly version of a business name: "Saffron Table & Café" → "saffron-table-and-cafe".
+ *  Keep in sync with frontend/src/lib/slug.js. */
+const RESERVED_SLUGS = new Set(['admin', 'login', 'q', 'api', 'uploads', 'assets']);
+function slugify(name) {
+  let s = String(name || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+    .replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60).replace(/-+$/, '');
+  if (!s) s = 'business';
+  return RESERVED_SLUGS.has(s) ? `${s}-page` : s;
+}
+
+/** Short, unique, easy-to-read card code: 5 characters with no look-alikes (no 0/O, 1/I/L).
+ *  31^5 ≈ 28 million codes; moves to 6 characters if 5 ever gets crowded. */
+const CODE_CHARS = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
+function shortCode(taken) {
+  for (let len = 5; ; len++) {
+    for (let tries = 0; tries < 50; tries++) {
+      let c = '';
+      for (let i = 0; i < len; i++) c += CODE_CHARS[crypto.randomInt(CODE_CHARS.length)];
+      if (/^\d+$/.test(c) || taken.has(c)) continue; // all-digit codes look like phone numbers/pins
+      return c;
+    }
+  }
+}
+
 function getBranding() {
   return { poweredByText: 'Powered by TapGrow', poweredByUrl: '', footerNote: '', ...db.getSetting('branding', {}) };
 }
@@ -112,7 +136,7 @@ router.get('/public/q/:code', (req, res) => {
   }
 
   if (type !== 'business') return res.json({ success: true, type, code });
-  res.json({ success: true, type, code, business: publicBusiness(biz), branding: getBranding() });
+  res.json({ success: true, type, code, slug: slugify(biz.name), business: publicBusiness(biz), branding: getBranding() });
 });
 
 // Everything below is admin-only
@@ -127,20 +151,33 @@ router.get('/cards/config', (req, res) => {
 
 router.post('/cards/bulk', (req, res) => {
   const quantity = parseInt(req.body.quantity, 10);
-  const prefix = String(req.body.prefix || 'QR').toUpperCase().trim();
+  // No prefix → short random codes like "K7M3P". With a prefix → numbered series like "QR-00001".
+  const prefix = req.body.prefix ? String(req.body.prefix).toUpperCase().trim() : '';
   if (!Number.isInteger(quantity) || quantity < 1 || quantity > 2000)
     throw httpError(400, 'Quantity must be between 1 and 2000');
-  if (!/^[A-Z0-9]{1,8}$/.test(prefix)) throw httpError(400, 'Prefix must be 1–8 letters/numbers');
+  if (prefix && !/^[A-Z0-9]{1,8}$/.test(prefix)) throw httpError(400, 'Prefix must be 1–8 letters/numbers');
+  // Codes ever used (including deleted cards still in scan/assignment history) are never handed out again
+  const usedBefore = new Set([...db.readDB(C.scans).map(x => x.qrCode), ...db.readDB(C.asg).map(x => x.qrCode)]);
 
   const base = publicBaseUrl();
   const batchId = db.genId();
   const created = db.transaction([C.cards, 'settings'], ({ qrCards, settings }) => {
-    const existing = new Set(qrCards.map(c => c.code));
+    const existing = new Set([...usedBefore, ...qrCards.map(c => c.code)]);
+    const ts = now();
+    if (!prefix) {
+      const out = [];
+      while (out.length < quantity) {
+        const code = shortCode(existing);
+        existing.add(code);
+        out.push({ _id: db.genId(), code, permanentUrl: `${base}/q/${code}`, disabled: false, batchId, createdAt: ts, updatedAt: ts });
+      }
+      qrCards.push(...out);
+      return out;
+    }
     let seqRow = settings.find(s => s.key === `qrSeq:${prefix}`);
     if (!seqRow) { seqRow = { key: `qrSeq:${prefix}`, value: 0 }; settings.push(seqRow); }
     const out = [];
     let n = seqRow.value;
-    const ts = now();
     while (out.length < quantity) {
       n++;
       const code = `${prefix}-${String(n).padStart(5, '0')}`;
@@ -571,3 +608,5 @@ router.use((err, req, res, next) => {
 });
 
 module.exports = router;
+module.exports.slugify = slugify;
+module.exports.shortCode = shortCode;

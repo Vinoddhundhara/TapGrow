@@ -71,6 +71,14 @@ export default function QRPage() {
     staleTime: Infinity,
   });
 
+  // A scanned card opens /q/K7M3P — show the readable /business-name/K7M3P in the address bar.
+  // replaceState swaps the URL without reloading, so the scan is counted once.
+  React.useEffect(() => {
+    if (data?.type !== 'business' || !data.slug) return;
+    const want = `/${data.slug}/${data.code}`;
+    if (window.location.pathname !== want) window.history.replaceState(window.history.state, '', want + window.location.search + window.location.hash);
+  }, [data]);
+
   if (isLoading) return <Skeleton />;
 
   if (error) {
