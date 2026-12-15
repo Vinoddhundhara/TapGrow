@@ -18,6 +18,15 @@ app.disable('x-powered-by');
 if (!config.IS_PROD) app.use(cors({ origin: true }));
 app.use(express.json({ limit: '1mb' }));
 
+// MongoDB mode: answer only after the change is safely stored, so "Saved" always means saved
+if (db.MONGO) {
+  app.use((req, res, next) => {
+    const send = res.send.bind(res);
+    res.send = (body) => { db.flush().then(() => send(body), () => send(body)); return res; };
+    next();
+  });
+}
+
 // Basic security headers
 app.use((req, res, next) => {
   res.set('X-Content-Type-Options', 'nosniff');
@@ -28,6 +37,11 @@ app.use((req, res, next) => {
 
 // Uploaded business images (re-encoded WebP only)
 fs.mkdirSync(config.UPLOAD_DIR, { recursive: true });
+if (db.MONGO) {
+  // The disk is temporary: fetch a photo from MongoDB the first time it's asked for after a restart
+  const { restoreImage } = require('./images');
+  app.get('/uploads/biz/:name', (req, res, next) => { restoreImage(req.params.name).then(() => next(), next); });
+}
 app.use('/uploads', express.static(config.UPLOAD_DIR, { maxAge: '30d', immutable: true }));
 
 app.get('/health', (_, res) => res.json({ status: 'ok' }));
@@ -69,10 +83,19 @@ if (config.IS_PROD) {
 }
 
 if (require.main === module) {
-  app.listen(config.PORT, '0.0.0.0', () => {
-    console.log(`TapGrow API on port ${config.PORT} (${config.IS_PROD ? 'production' : 'development'})`);
-    console.log(`QR cards will encode: ${config.publicUrl()}/q/<ID>`);
-    console.log(`Data: ${config.DATA_DIR}`);
+  db.init().then(() => {
+    const server = app.listen(config.PORT, '0.0.0.0', () => {
+      console.log(`TapGrow API on port ${config.PORT} (${config.IS_PROD ? 'production' : 'development'})`);
+      console.log(`QR cards will encode: ${config.publicUrl()}/q/<ID>`);
+      console.log(`Data: ${db.MONGO ? 'MongoDB' : config.DATA_DIR}`);
+    });
+    // Finish pending saves before the host stops the app (Render sends SIGTERM on deploy/restart)
+    const stop = () => server.close(() => db.close().finally(() => process.exit(0)));
+    process.on('SIGTERM', stop);
+    process.on('SIGINT', stop);
+  }).catch((e) => {
+    console.error(`❌ Could not connect to the database: ${e.message}`);
+    process.exit(1);
   });
 }
 

@@ -33,6 +33,8 @@ const config = {
   IS_PROD,
   PORT,
   DATA_DIR: path.resolve(process.env.DATA_DIR || path.join(__dirname, '../data')),
+  // Set on hosts whose disk is wiped on restart (e.g. Render): data and photos are kept in MongoDB instead
+  MONGODB_URI: (process.env.MONGODB_URI || '').trim(),
   UPLOAD_DIR: path.resolve(process.env.UPLOAD_DIR || path.join(__dirname, '../uploads')),
   JWT_SECRET: process.env.JWT_SECRET || 'dev-only-secret-not-for-production',
   ADMIN_EMAIL: (process.env.ADMIN_EMAIL || 'admin@tapgrow.local').toLowerCase().trim(),
@@ -49,6 +51,8 @@ function assertProductionConfig() {
   if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) problems.push('JWT_SECRET (at least 32 random characters, e.g. `openssl rand -hex 32`)');
   if (!process.env.ADMIN_EMAIL) problems.push('ADMIN_EMAIL');
   if (!process.env.ADMIN_PASSWORD || process.env.ADMIN_PASSWORD.length < 8) problems.push('ADMIN_PASSWORD (at least 8 characters; used until you change it in Settings)');
+  // Render's disk is temporary: without a database every card and business would vanish on the next restart
+  if (process.env.RENDER && !process.env.MONGODB_URI) problems.push('MONGODB_URI (Render wipes its disk on every restart, so data must live in MongoDB Atlas)');
   if (problems.length) {
     console.error('\n❌ Missing production settings in backend/.env:\n  - ' + problems.join('\n  - ') + '\n');
     process.exit(1);

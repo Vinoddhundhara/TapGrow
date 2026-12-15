@@ -1,0 +1,26 @@
+# Render Blueprint — one free web service (app + API together).
+# Data and photos live in MongoDB Atlas (free), because Render's free disk is wiped on every restart.
+# Step-by-step guide: RENDER.md
+services:
+  - type: web
+    name: tapscanqr
+    runtime: node
+    plan: free
+    region: singapore          # closest Render region to India
+    branch: FINAL
+    buildCommand: npm ci && npm run build
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: "20"
+      - key: PUBLIC_URL          # your domain, printed inside every QR card, e.g. https://tapscanqr.in
+        sync: false
+      - key: MONGODB_URI         # from MongoDB Atlas → Connect → Drivers
+        sync: false
+      - key: ADMIN_EMAIL
+        sync: false
+      - key: ADMIN_PASSWORD      # first sign-in password; change it later in Settings
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true

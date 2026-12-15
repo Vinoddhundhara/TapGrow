@@ -34,7 +34,7 @@ If it doesn't load, allow incoming connections for Node in macOS **System Settin
 > iCloud evicts source and `node_modules` files, which makes the dev servers restart, crash or hang.
 
 ## Deploy
-See **[DEPLOY.md](DEPLOY.md)**. Set `PUBLIC_URL` to your real domain **before** generating cards you print.
+Free hosting: **[RENDER.md](RENDER.md)** (Render + MongoDB Atlas). Own server (VPS): **[DEPLOY.md](DEPLOY.md)**. Set `PUBLIC_URL` to your real domain **before** generating cards you print.
 
 ## Tech
 React + Vite + Tailwind + Framer Motion · Node.js + Express · JSON file storage · pdfkit · sharp · qrcode

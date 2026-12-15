@@ -16,6 +16,8 @@ process.env.ADMIN_EMAIL = 'owner@test.local';
 process.env.ADMIN_PASSWORD = 'initial-pass-1';
 process.env.PUBLIC_URL = 'https://cards.example.com';
 process.env.JWT_SECRET = 'test-secret';
+// MongoDB mode (MONGODB_URI=…/tapgrow-test): use a separate, empty database for this file
+if (process.env.MONGODB_URI) process.env.MONGODB_URI = process.env.MONGODB_URI.replace(/\/([^/?]+)(\?|$)/, '/$1-api$2');
 
 const sharp = require('sharp');
 const jsQR = require('jsqr');
@@ -50,6 +52,11 @@ const scan = (code, ua = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)
   api('GET', `/api/public/q/${code}`, null, { auth: false, headers: { 'User-Agent': ua + Math.random() } });
 
 before(async () => {
+  if (process.env.MONGODB_URI) {
+    const { MongoClient } = require('mongodb');
+    const c = new MongoClient(process.env.MONGODB_URI); await c.connect(); await c.db().dropDatabase(); await c.close();
+  }
+  await require('../src/db').init(); // no-op with files; loads data when MONGODB_URI is set
   await new Promise(r => { server = app.listen(0, r); });
   base = `http://127.0.0.1:${server.address().port}`;
   const r = await api('POST', '/api/auth/login', { email: 'owner@test.local', password: 'initial-pass-1' }, { auth: false });
@@ -60,6 +67,7 @@ before(async () => {
 after(async () => {
   server.closeAllConnections();
   server.close();
+  await require('../src/db').close();
   fs.rmSync(DATA, { recursive: true, force: true });
 });
 
@@ -266,7 +274,7 @@ test('12. reassigning keeps the permanent URL and both relationships correct', a
   assert.deepEqual(detail.history.map(h => [h.qrCode, h.status]), [['QR-00002', 'active'], ['QR-00001', 'ended']]);
 
   // only one active assignment per card and per business, across the whole store
-  const asg = JSON.parse(fs.readFileSync(path.join(DATA, 'qrAssignments.json'), 'utf8')).filter(a => a.status === 'active');
+  const asg = require('../src/db').readDB('qrAssignments').filter(a => a.status === 'active');
   assert.equal(new Set(asg.map(a => a.qrCode)).size, asg.length);
   assert.equal(new Set(asg.map(a => a.businessId)).size, asg.length);
 });
@@ -331,7 +339,7 @@ test('password change persists, invalidates old sessions, wrong password rejecte
   assert.equal((await api('GET', '/api/auth/me')).status, 200, 'new token works');
   assert.equal((await api('POST', '/api/auth/login', { email: 'owner@test.local', password: 'initial-pass-1' }, { auth: false })).status, 401);
   assert.equal((await api('POST', '/api/auth/login', { email: 'owner@test.local', password: 'brand-new-pass-9' }, { auth: false })).status, 200);
-  const stored = JSON.parse(fs.readFileSync(path.join(DATA, 'settings.json'), 'utf8')).find(x => x.key === 'adminPasswordHash');
+  const stored = require('../src/db').readDB('settings').find(x => x.key === 'adminPasswordHash');
   assert.ok(stored && stored.value.startsWith('$2'), 'hash persisted, not plain text');
   assert.ok(old);
 });

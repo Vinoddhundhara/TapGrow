@@ -9,6 +9,8 @@ const crypto = require('crypto');
 const multer = require('multer');
 const sharp = require('sharp');
 
+const db = require('./db');
+
 const BIZ_DIR = path.join(require('./config').UPLOAD_DIR, 'biz');
 if (!fs.existsSync(BIZ_DIR)) fs.mkdirSync(BIZ_DIR, { recursive: true });
 
@@ -28,24 +30,39 @@ const imageUpload = multer({
 async function saveImage(file, kind = 'photo') {
   const isLogo = kind === 'logo';
   const name = `${Date.now()}_${crypto.randomBytes(5).toString('hex')}.webp`;
+  let buf;
   try {
-    await sharp(file.buffer, { failOn: 'error' })
+    buf = await sharp(file.buffer, { failOn: 'error' })
       .rotate() // respect phone camera EXIF orientation
       .resize(isLogo
         ? { width: 512, height: 512, fit: 'inside', withoutEnlargement: true }
         : { width: 1600, height: 1600, fit: 'inside', withoutEnlargement: true })
       .webp({ quality: isLogo ? 90 : 80 })
-      .toFile(path.join(BIZ_DIR, name));
+      .toBuffer();
   } catch {
     const e = new Error(`Could not read image "${file.originalname}"`);
     e.status = 400;
     throw e;
   }
+  await fs.promises.writeFile(path.join(BIZ_DIR, name), buf);
+  await db.putFile(name, buf); // MongoDB mode: the permanent copy (the local file is only a cache)
   return `/uploads/biz/${name}`;
+}
+
+/** MongoDB mode: bring a photo back onto the (temporary) disk after a restart. Returns true if it exists now. */
+async function restoreImage(name) {
+  if (!/^[\w-]+\.webp$/.test(name)) return false;
+  const f = path.join(BIZ_DIR, name);
+  if (fs.existsSync(f)) return true;
+  const buf = await db.getFile(name);
+  if (!buf) return false;
+  await fs.promises.writeFile(f, buf);
+  return true;
 }
 
 /** Delete files we own; ignores anything outside /uploads/biz/. */
 function deleteImages(urls = []) {
+  db.removeFiles(urls.filter(u => typeof u === 'string' && u.startsWith('/uploads/biz/')).map(u => path.basename(u)));
   for (const u of urls) {
     if (typeof u !== 'string' || !u.startsWith('/uploads/biz/')) continue;
     const f = path.join(BIZ_DIR, path.basename(u));
@@ -53,4 +70,4 @@ function deleteImages(urls = []) {
   }
 }
 
-module.exports = { imageUpload, saveImage, deleteImages };
+module.exports = { imageUpload, saveImage, deleteImages, restoreImage };
