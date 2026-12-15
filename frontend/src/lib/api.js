@@ -17,7 +17,7 @@ api.interceptors.response.use(r => r, err => {
   // Only admin screens should bounce to login — never a customer viewing a public QR page.
   if (err.response?.status === 401 && window.location.pathname.startsWith('/admin')) {
     localStorage.clear();
-    window.location.href = '/login';
+    window.location.replace('/login');
   }
   return Promise.reject(err);
 });

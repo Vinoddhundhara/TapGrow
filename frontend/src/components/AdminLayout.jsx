@@ -43,7 +43,7 @@ export default function AdminLayout() {
   useEffect(() => { setDrawer(false); }, [location.pathname]);
   useEffect(() => { localStorage.setItem('tg_nav_col', col ? '1' : '0'); }, [col]);
 
-  const handleLogout = () => { logout(); toast.success('Logged out'); navigate('/login'); };
+  const handleLogout = () => { logout(); toast.success('Logged out'); navigate('/login', { replace: true }); };
 
   const link = (item) => (
     <NavLink key={item.to} to={item.to} end={item.end}

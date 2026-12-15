@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Navigate, useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { Mail, Lock, Eye, EyeOff, ArrowRight, QrCode, Palette, BarChart3 } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth';
@@ -33,7 +33,7 @@ function QRPattern() {
 }
 
 export default function Login() {
-  const { login } = useAuth();
+  const { login, isAuth, loading: authLoading } = useAuth();
   const navigate = useNavigate();
   const [form, setForm] = useState({ email: '', password: '' });
   const [show, setShow] = useState(false);
@@ -42,10 +42,13 @@ export default function Login() {
 
   const submit = async e => {
     e.preventDefault(); setErr(''); setLoading(true);
-    try { await login(form.email, form.password); toast.success('Welcome back!'); navigate('/admin'); }
+    try { await login(form.email, form.password); toast.success('Welcome back!'); navigate('/admin', { replace: true }); }
     catch (e) { setErr(e.response?.data?.message || 'Invalid credentials'); }
     finally { setLoading(false); }
   };
+
+  // Already signed in (e.g. browser Back after login) → straight to the dashboard.
+  if (!authLoading && isAuth) return <Navigate to="/admin" replace />;
 
   return (
     <div className="min-h-screen grid lg:grid-cols-[1.05fr_1fr] bg-white">
