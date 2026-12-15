@@ -31,3 +31,4 @@ frontend/.vite/
 
 # Cloudflare tunnel
 cloudflared.exe
+backend/frontend/node_modules

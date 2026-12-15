@@ -1,14 +1,21 @@
 {
-  "name": "qrflow",
+  "name": "tapgrow",
   "version": "1.0.0",
-  "description": "QRFlow - Dynamic QR & NFC Management Platform",
+  "description": "TapGrow - Dynamic QR cards with auto-designed business landing pages",
   "private": true,
-  "workspaces": ["frontend", "backend"],
+  "workspaces": [
+    "frontend",
+    "backend"
+  ],
   "scripts": {
+    "dev": "npm run dev --workspace=backend & npm run dev --workspace=frontend & wait",
     "dev:backend": "npm run dev --workspace=backend",
     "dev:frontend": "npm run dev --workspace=frontend",
-    "build:backend": "npm run build --workspace=backend",
-    "build:frontend": "npm run build --workspace=frontend",
-    "install:all": "npm install --workspace=backend && npm install --workspace=frontend"
+    "build": "npm run build --workspace=frontend",
+    "start": "npm run start --workspace=backend",
+    "test": "npm test --workspace=backend"
+  },
+  "engines": {
+    "node": ">=18.18"
   }
 }

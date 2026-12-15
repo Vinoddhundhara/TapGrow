@@ -1,24 +1,14 @@
+// PM2 process file — see DEPLOY.md.  Start with:  pm2 start ecosystem.config.js
 module.exports = {
   apps: [{
-    name: 'qrflow',
-    script: './backend/src/server.js',
-    cwd: '/var/www/qrflow',          // VPS mein yahan rakho
-    instances: 1,
+    name: 'tapgrow',
+    cwd: __dirname,
+    script: 'backend/src/server.js',
+    instances: 1,            // JSON storage → exactly one process (do not use cluster mode)
+    exec_mode: 'fork',
     autorestart: true,
-    watch: false,
     max_memory_restart: '500M',
-    env: {
-      NODE_ENV: 'development',
-      PORT: 5000,
-    },
-    env_production: {
-      NODE_ENV: 'production',
-      PORT: 5000,
-      // Baaki env vars .env file se aayenge
-    },
-    error_file: './logs/pm2-error.log',
-    out_file: './logs/pm2-out.log',
-    log_file: './logs/pm2-combined.log',
+    env: { NODE_ENV: 'production' }, // everything else comes from backend/.env
     time: true,
-  }]
+  }],
 };

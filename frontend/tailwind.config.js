@@ -1,9 +1,15 @@
 /** @type {import('tailwindcss').Config} */
+import colors from 'tailwindcss/colors';
+
 export default {
   content: ['./index.html', './src/**/*.{js,ts,jsx,tsx}'],
   theme: {
     extend: {
       colors: {
+        // Brand: emerald (all existing `violet-*` classes map to the brand colour)
+        violet: colors.emerald,
+        purple: colors.emerald,
+        gray: colors.slate,
         primary: {
           50: '#F0ECFF',
           100: '#E0D9FF',
@@ -28,17 +34,17 @@ export default {
           800: '#5B21B6',
           900: '#4C1D95',
         },
-        background: '#F7F7FC',
+        background: '#F6F8FA',
         surface: '#FFFFFF',
         'surface-2': '#F0EEF8',
       },
       fontFamily: {
-        sans: ['Inter', 'system-ui', 'sans-serif'],
+        sans: ['"Plus Jakarta Sans"', 'Inter', 'system-ui', 'sans-serif'],
       },
       boxShadow: {
-        card: '0 1px 3px 0 rgba(109,74,255,0.08), 0 1px 2px -1px rgba(109,74,255,0.08)',
-        'card-hover': '0 4px 16px 0 rgba(109,74,255,0.15)',
-        'card-lg': '0 10px 40px 0 rgba(109,74,255,0.12)',
+        card: '0 1px 3px 0 rgba(15,23,42,0.08), 0 1px 2px -1px rgba(15,23,42,0.08)',
+        'card-hover': '0 4px 16px 0 rgba(15,23,42,0.15)',
+        'card-lg': '0 10px 40px 0 rgba(15,23,42,0.12)',
       },
       borderRadius: {
         xl: '1rem',

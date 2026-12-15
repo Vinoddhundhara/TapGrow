@@ -1,10 +1,9 @@
 import axios from 'axios';
 
-// Auto-detect: agar localhost pe ho to proxy use karo, warna direct backend IP
-const isLocalhost = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
-const BASE_URL = isLocalhost
-  ? '/api'                              // Vite proxy handles it
-  : `http://192.168.1.22:5000/api`;    // Phone/external: direct to backend
+// Always same-origin: in dev the Vite server (also reachable from phones on the LAN)
+// proxies /api to the backend; in production Express serves both the app and /api.
+// A hard-coded LAN IP here would break every QR scanned outside the office network.
+const BASE_URL = import.meta.env.VITE_API_URL || '/api';
 
 const api = axios.create({ baseURL: BASE_URL, withCredentials: false });
 
@@ -15,7 +14,8 @@ api.interceptors.request.use(cfg => {
 });
 
 api.interceptors.response.use(r => r, err => {
-  if (err.response?.status === 401 && !window.location.pathname.includes('/login')) {
+  // Only admin screens should bounce to login — never a customer viewing a public QR page.
+  if (err.response?.status === 401 && window.location.pathname.startsWith('/admin')) {
     localStorage.clear();
     window.location.href = '/login';
   }
